@@ -69,6 +69,33 @@ El log de la aplicación (`app.log`) registra cada búsqueda. Los payloads se ve
 
 Indicadores para detectarlo: `SEARCH_ERROR` con errores de sintaxis SQL, y palabras como `UNION`, `SELECT`, `OR 1=1` o `--` dentro de `q`.
 
+### Análisis con OWASP ZAP (antes)
+
+Se usó **OWASP ZAP 2.17.1** con un escaneo activo dirigido al endpoint `GET /search?q=SUV`.
+
+| Configuración | Valor |
+|---|---|
+| Política de escaneo | `sqli`: solo las reglas de SQL Injection (40018, 40019, 40020, 40021, 40022, 40027) |
+| Intensidad del ataque | Insane (máxima) |
+| Umbral de alerta | Low |
+| Alcance | Solo `/search` (sin recorrer el resto del sitio) |
+
+Con la configuración por defecto (intensidad Medium) ZAP mandó 97 pruebas y no levantó alerta. Esto pasa porque la app oculta el error de SQL detrás de un mensaje genérico ("Error en la consulta"), y la regla basada en mensajes de error no tiene nada que leer. Con la intensidad máxima, ZAP detectó la inyección **por comparación booleana**: al cambiar el parámetro, los resultados de la página cambian según la condición inyectada.
+
+| Alerta | Riesgo (confianza) | Parámetro | Ataque | CWE / WASC |
+|---|---|---|---|---|
+| SQL Injection (regla 40018) | **High** (Medium) | `q` | `SUV%` | CWE-89 / WASC-19 |
+
+La detección de ZAP coincide con las pruebas manuales: el comodín `%` llega sin filtrar al `LIKE` y altera los resultados. Las pruebas manuales (`OR 1=1` y `UNION`) también se mandaron a través del proxy de ZAP, y quedaron en su historial con 8 y 3 filas devueltas.
+
+![Figura 8](evidencias/zap-resumen-antes.png)
+*Figura 8. Resumen del reporte de ZAP sobre la versión vulnerable: 1 alerta de riesgo alto (SQL Injection).*
+
+![Figura 9](evidencias/zap-alerta-sqli-antes.png)
+*Figura 9. Detalle de la alerta: parámetro `q`, ataque `SUV%`, detección por condiciones booleanas, CWE-89.*
+
+ZAP también reporta 4 alertas de cabeceras HTTP faltantes (CSP, anti-clickjacking, X-Content-Type-Options y versión del servidor). No forman parte de la SQLi y aparecen igual antes y después. Se dejan como recomendación en la sección 5.
+
 ## 3. Corrección
 
 Se usa una **consulta parametrizada**: el SQL lleva un marcador `?` y el texto del usuario se manda aparte como dato. El motor de SQLite nunca lo interpreta como código, aunque traiga comillas o palabras SQL.
@@ -121,6 +148,22 @@ Los intentos se siguen registrando (útil para monitoreo), pero ya no aparece ni
 2026-11-27 18:37:26,296 INFO SEARCH q="zzz' UNION SELECT 1, name, 2, type FROM sqlite_master WHERE type='table'--" ip=127.0.0.1
 ```
 
+### Análisis con OWASP ZAP (después)
+
+Se repitió el mismo escaneo, con la misma política, intensidad y umbral, sobre la versión corregida.
+
+| | Antes | Después |
+|---|---|---|
+| Peticiones de la regla SQL Injection (40018) | 94 | 110 |
+| Alertas de SQL Injection | **1 (High)** | **0** |
+| `OR 1=1` manual por el proxy de ZAP | 8 filas | 0 filas |
+| `UNION ... FROM users` manual por el proxy de ZAP | 3 filas | 0 filas |
+
+![Figura 10](evidencias/zap-resumen-despues.png)
+*Figura 10. Resumen del reporte de ZAP tras la corrección: 0 alertas de riesgo alto. Solo quedan las alertas de cabeceras, que no tienen relación con la SQLi.*
+
+Los reportes completos están en `evidencias/zap/` (HTML y JSON).
+
 ### Prueba automática
 
 `test_sqli.py` repite los ataques con el cliente de pruebas de Flask. Se ejecuta desde la raíz del repositorio:
@@ -148,6 +191,7 @@ Contra la versión original, la misma prueba falla en 6 comprobaciones (los 5 at
 - Conectar la app a la base de datos con un usuario de solo lectura donde se pueda.
 - Alertar cuando aparezcan `SEARCH_ERROR` o palabras SQL (`UNION`, `SELECT`, `--`) en `q` dentro de `app.log`.
 - Agregar `test_sqli.py` a las pruebas que corren antes de cada merge, para que la falla no regrese.
+- Agregar las cabeceras de seguridad que reporta ZAP (`Content-Security-Policy`, `X-Frame-Options`, `X-Content-Type-Options`) y ocultar la versión del servidor.
 
 ## Archivos de evidencia
 
@@ -156,4 +200,6 @@ Contra la versión original, la misma prueba falla en 6 comprobaciones (los 5 at
 | `evidencias/antes.txt` / `despues.txt` | Resultado de cada payload antes y después |
 | `evidencias/antes.log` / `despues.log` | Líneas de `app.log` de cada corrida |
 | `evidencias/resultado-pruebas.txt` | Salida de `test_sqli.py` |
-| `evidencias/fig*.png` | Capturas de pantalla (Figuras 1 a 7) |
+| `evidencias/fig*.png` | Capturas de pantalla de la app (Figuras 1 a 7) |
+| `evidencias/zap-*.png` | Capturas de los reportes de ZAP (Figuras 8 a 10) |
+| `evidencias/zap/` | Reportes completos de OWASP ZAP antes y después (HTML y JSON) |
