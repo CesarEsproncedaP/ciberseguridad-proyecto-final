@@ -1,4 +1,4 @@
-﻿"""
+"""
 App de laboratorio en Flask para el proyecto final de Ciberseguridad.
 
 ATENCIÓN: contiene vulnerabilidades INTENCIONALES (SQL Injection, XSS
