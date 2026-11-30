@@ -7,7 +7,7 @@ Evaluación y protección de una aplicación web para **DAuto**, una agencia de 
 
 > ⚠️ **Aplicación de laboratorio.** La versión inicial (commit `53a6f60`) tenía vulnerabilidades intencionales. Úsala solo en `localhost` y con datos ficticios. En ningún momento se atacó el sitio real de DAuto.
 
-**Equipo:** César Julián Espronceda Pantoja · Daniel Alejandro González Salazar · Diego
+**Equipo:** César Julián Espronceda Pantoja · Daniel Alejandro González Salazar · Diego Villarreal Martínez
 
 **Docente:** Francisco Gómez Rubio · Universidad Tecmilenio · Noviembre de 2026
 
@@ -25,20 +25,22 @@ Evaluación y protección de una aplicación web para **DAuto**, una agencia de 
 
 ### Parte A: vulnerabilidades corregidas
 
-| Vulnerabilidad | Endpoint | Corrección | Antes → después | Responsable | PR |
-|---|---|---|---|---|---|
-| SQL Injection (A03, CWE-89) | `GET /search` | Consulta parametrizada (`?`), escape de `%` y `_`, límite de 100 caracteres | `UNION` devolvía usuarios con hash y pedidos con dirección → sin resultados. ZAP: 1 alerta High → 0 | Dani | #3, #6 |
-| XSS almacenado (A03, CWE-79) | Reseñas en `/vehicle/<id>` | Quitar `\|safe` en `templates/vehicle.html` para volver al escape automático de Jinja | El comentario se interpretaba como HTML → la respuesta muestra `&lt;`, `&gt;`, `&amp;` | Diego | #4 |
-| IDOR/BOLA (A01, API1:2023, CWE-639) | `GET /orders/<id>` | Validar que el pedido sea del usuario de la sesión (excepto el rol admin) | alice veía los pedidos de bob (200) → 403 | César | #1 |
+| Vulnerabilidad | Endpoint | Corrección | Antes → después | PR |
+|---|---|---|---|---|
+| SQL Injection (A03, CWE-89) | `GET /search` | Consulta parametrizada (`?`), escape de `%` y `_`, límite de 100 caracteres | `UNION` devolvía usuarios con hash y pedidos con dirección → sin resultados. ZAP: 1 alerta High → 0 | #3, #6 |
+| XSS almacenado (A03, CWE-79) | Reseñas en `/vehicle/<id>` | Quitar `\|safe` en `templates/vehicle.html` para volver al escape automático de Jinja | El comentario se interpretaba como HTML → la respuesta muestra `&lt;`, `&gt;`, `&amp;` | #4 |
+| IDOR/BOLA (A01, API1:2023, CWE-639) | `GET /orders/<id>` | Validar que el pedido sea del usuario de la sesión (excepto el rol admin) | alice veía los pedidos de bob (200) → 403 | #1 |
 
-Detalle y evidencias de SQLi: [`parte-a/sqli/README.md`](parte-a/sqli/README.md). Hallazgo de IDOR: [`parte-a/idor/notes.txt`](parte-a/idor/notes.txt).
+Detalle y evidencias de SQLi: [`parte-a/sqli/README.md`](parte-a/sqli/README.md). IDOR: hallazgo en [`parte-a/idor/notes.txt`](parte-a/idor/notes.txt) y capturas en [`parte-a/idor/evidencias/`](parte-a/idor/evidencias/).
 
 ### Parte B: monitoreo y detección
 
-| Capa | Qué se implementó | Resultado de la prueba | Responsable |
-|---|---|---|---|
-| Aplicación | Registro estructurado `security-events.jsonl`, respuestas 401/403/429, límite de 5 intentos de login por IP en 60 s y el detector `alerta.py` | Cinco 401 y luego un 429 con `Retry-After`. `SECURITY_ALERT` con 7 eventos de un mismo origen en 10 minutos | Diego |
-| Equipo Windows | Auditoría de errores (`auditpol` y SACL sobre `datos` y `respaldos`) y el detector `deteccion.ps1` para los eventos 4625 y 4656 | 6 eventos 4656 y 4 eventos 4625 en la ventana de prueba. Alerta de 10 eventos guardada en `alertas.log` | César |
+Evidencias del equipo Windows: [`parte-b/mejora-host/evidencias/`](parte-b/mejora-host/evidencias/).
+
+| Capa | Qué se implementó | Resultado de la prueba |
+|---|---|---|
+| Aplicación | Registro estructurado `security-events.jsonl`, respuestas 401/403/429, límite de 5 intentos de login por IP en 60 s y el detector `alerta.py` | Cinco 401 y luego un 429 con `Retry-After`. `SECURITY_ALERT` con 7 eventos de un mismo origen en 10 minutos |
+| Equipo Windows | Auditoría de errores (`auditpol` y SACL sobre `datos` y `respaldos`) y el detector `deteccion.ps1` para los eventos 4625 y 4656 | 6 eventos 4656 y 4 eventos 4625 en la ventana de prueba. Alerta de 10 eventos guardada en `alertas.log` |
 
 ## Cómo ejecutar la aplicación
 
@@ -100,7 +102,7 @@ Resultado esperado: `Ran 4 tests ... OK`. Contra la versión vulnerable fallan 6
 - `/search`: con una política que solo usa las reglas de SQL Injection.
 - `/orders/<id>`: con el Fuzzer, recorriendo los ids del 1 al 6 con la sesión de alice.
 
-Los reportes y capturas están en las carpetas de evidencias y en el informe técnico.
+Los reportes y capturas están en las carpetas de evidencias (`parte-a/sqli/evidencias/`, `parte-a/idor/evidencias/` y `parte-b/mejora-host/evidencias/`) y en el informe técnico.
 
 ## Monitoreo y detección (Parte B)
 
@@ -153,15 +155,16 @@ El script cuenta los eventos 4625 (inicio de sesión fallido) y 4656 (solicitud 
 ├── security_events.py     Registro estructurado y límite de intentos de login
 ├── init_db.py             Crea lab.db con datos ficticios
 ├── templates/             Plantillas HTML (Jinja)
+├── docs/                  Informe técnico en PDF
 ├── requirements.txt
 ├── Dockerfile, docker-compose.yml
 ├── parte-a/
 │   ├── sqli/              README, evidencias (capturas, logs, ZAP) y test_sqli.py
 │   ├── xss/
-│   └── idor/              Hallazgo documentado
+│   └── idor/              Hallazgo documentado y evidencias (capturas)
 └── parte-b/
     ├── mejora-app/        alerta.py y su README
-    └── mejora-host/       deteccion.ps1
+    └── mejora-host/       deteccion.ps1 y evidencias (capturas)
 ```
 
 Archivos generados al ejecutar, que no se suben (`.gitignore`): `lab.db`, `app.log`, `security-events.jsonl` y `venv/`.
@@ -172,7 +175,7 @@ Cada corrección se hizo en su propia rama (`fix-sqli`, `fix-xss`, `fix-idor`, `
 
 ## Entregables
 
-1. **Informe técnico en PDF:** contexto de la organización, las tres vulnerabilidades con sus correcciones y evidencias, la mejora de monitoreo, la evaluación de resultados, la respuesta a incidentes, la relación con marcos de referencia (OWASP, ISO/IEC 27001:2022, NIST CSF 2.0 y MITRE ATT&CK) y las conclusiones.
+1. **Informe técnico en PDF** ([`docs/Informe_Tecnico_DAuto_Equipo5.pdf`](docs/Informe_Tecnico_DAuto_Equipo5.pdf)): contexto de la organización, las tres vulnerabilidades con sus correcciones y evidencias, la mejora de monitoreo, la evaluación de resultados, la respuesta a incidentes, la relación con marcos de referencia (OWASP, ISO/IEC 27001:2022, NIST CSF 2.0 y MITRE ATT&CK) y las conclusiones.
 2. **Este repositorio:** código, configuraciones, pruebas, evidencias e instrucciones de ejecución.
 3. **Presentación ejecutiva** de 17 láminas.
 
