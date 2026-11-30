@@ -9,7 +9,7 @@
 </div>
 <h2 class="sec">Reseñas</h2>
 {% for r in reviews %}
-<div class="review"><b>{{ r.username }}</b><br>{{ r.comment|safe }}</div>
+<div class="review"><b>{{ r.username }}</b><br>{{ r.comment }}</div>
 {% else %}
 <p class="muted">Aún no hay reseñas.</p>
 {% endfor %}
