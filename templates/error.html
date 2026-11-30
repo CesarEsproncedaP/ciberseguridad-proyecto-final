@@ -3,6 +3,9 @@
 <div class="panel narrow" style="text-align:center">
   <h1>Error {{ code }}</h1>
   <p class="muted">{{ msg }}</p>
+  {% if login_url %}
+  <a class="btn" href="{{ login_url }}">Iniciar sesión</a>
+  {% endif %}
   <a class="btn" href="{{ url_for('index') }}">Volver al inicio</a>
 </div>
 {% endblock %}

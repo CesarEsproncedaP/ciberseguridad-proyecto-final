@@ -15,6 +15,8 @@ from flask import (Flask, abort, g, redirect, render_template, request,
 from werkzeug.security import check_password_hash
 
 import init_db
+from security_events import (claim_login_attempt, configure_security_log,
+                             ensure_login_limits, record_event)
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DB_PATH = os.path.join(BASE_DIR, "lab.db")
@@ -29,9 +31,11 @@ logging.basicConfig(
     format="%(asctime)s %(levelname)s %(message)s",
 )
 log = logging.getLogger("lab")
+configure_security_log(os.path.join(BASE_DIR, "security-events.jsonl"))
 
 if not os.path.exists(DB_PATH):
     init_db.create_db(DB_PATH)
+ensure_login_limits(DB_PATH)
 
 
 def get_db():
@@ -52,7 +56,7 @@ def login_required(view):
     @wraps(view)
     def wrapped(*args, **kwargs):
         if "user_id" not in session:
-            return redirect(url_for("login", next=request.path))
+            abort(401)
         return view(*args, **kwargs)
 
     return wrapped
@@ -70,6 +74,14 @@ def index():
 def login():
     error = None
     if request.method == "POST":
+        retry_after = claim_login_attempt(get_db(), request.remote_addr or "unknown")
+        if retry_after:
+            record_event("LOGIN_RATE_LIMITED", 429)
+            return (
+                render_template("login.html", error="Demasiados intentos. Intenta más tarde."),
+                429,
+                {"Retry-After": str(retry_after)},
+            )
         username = request.form.get("username", "")
         password = request.form.get("password", "")
         user = get_db().execute(
@@ -80,13 +92,15 @@ def login():
             session["user_id"] = user["id"]
             session["username"] = user["username"]
             session["role"] = user["role"]
-            log.info("LOGIN_OK user=%s ip=%s", username, request.remote_addr)
+            log.info("LOGIN_OK user=%r ip=%r", username, request.remote_addr)
+            record_event("LOGIN_OK", 302)
             destino = request.args.get("next", "")
             if destino.startswith("/") and not destino.startswith("//"):
                 return redirect(destino)
             return redirect(url_for("index"))
-        log.warning("LOGIN_FAIL user=%s ip=%s", username, request.remote_addr)
-        error = "Usuario o contraseña incorrectos"
+        log.warning("LOGIN_FAIL ip=%r", request.remote_addr)
+        record_event("LOGIN_FAIL", 401)
+        return render_template("login.html", error="Usuario o contraseña incorrectos"), 401
     return render_template("login.html", error=error)
 
 
@@ -169,9 +183,20 @@ def order_detail(order_id):
     return render_template("order.html", order=order)
 
 
+@app.errorhandler(401)
+def unauthorized(e):
+    record_event("AUTH_REQUIRED", 401)
+    next_path = request.path if request.method in ("GET", "HEAD") else "/"
+    return render_template(
+        "error.html", code=401, msg="Inicia sesión para continuar.",
+        login_url=url_for("login", next=next_path),
+    ), 401
+
+
 @app.errorhandler(403)
 def forbidden(e):
-    log.warning("ACCESS_DENIED user=%s path=%s", session.get("username"), request.path)
+    log.warning("ACCESS_DENIED user=%r path=%r", session.get("username"), request.path)
+    record_event("ACCESS_DENIED", 403)
     return render_template("error.html", code=403, msg="Acceso denegado"), 403
 
 

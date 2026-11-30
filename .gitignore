@@ -4,3 +4,4 @@ __pycache__/
 .env
 lab.db
 app.log
+/security-events.jsonl
